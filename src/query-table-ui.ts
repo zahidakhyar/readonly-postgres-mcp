@@ -1,12 +1,13 @@
 export const QUERY_TABLE_URI = "ui://readonly-postgres-mcp/query-table.html";
 export const UI_PROTOCOL_VERSION = "2026-01-26";
 
-export function isNumericValue(value: unknown): boolean {
+export const TABLE_HELPERS_JS = String.raw`
+function isNumericValue(value) {
 	if (typeof value === "number" || typeof value === "bigint") return true;
 	return typeof value === "string" && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(value);
 }
 
-export function compareValues(a: unknown, b: unknown): number {
+function compareValues(a, b) {
 	if (a === b) return 0;
 	if (a === null || a === undefined) return 1;
 	if (b === null || b === undefined) return -1;
@@ -22,6 +23,20 @@ export function compareValues(a: unknown, b: unknown): number {
 	}
 	return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
+
+function csvField(value) {
+	if (value === null || value === undefined) return "";
+	let text = typeof value === "object" ? JSON.stringify(value) : String(value);
+	if (/^[=+\-@\t\r]/.test(text) && !isNumericValue(value)) text = "'" + text;
+	return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+function toCsv(columns, rows) {
+	const lines = [columns.map(csvField).join(",")];
+	for (const row of rows) lines.push(columns.map((column) => csvField(row[column])).join(","));
+	return lines.join("\r\n");
+}
+`;
 
 export const QUERY_TABLE_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -57,6 +72,10 @@ html, body { margin: 0; background: transparent; color: var(--text); font: 14px/
 .head { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .title { font-weight: 600; }
 .meta { color: var(--muted); font-size: 13px; }
+.download { margin-left: auto; align-self: center; min-height: 32px; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--border-radius-md, 8px); background: var(--bg); color: var(--text); font: 500 13px/1 var(--sans); cursor: pointer; }
+.download:hover { background: var(--bg-alt); }
+.download:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.download[hidden] { display: none; }
 .scroll { max-height: 420px; overflow: auto; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 16px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border); }
@@ -76,14 +95,18 @@ th button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; 
 </head>
 <body>
 <div class="card">
-	<div class="head"><span class="title">Query result</span><span class="meta" id="meta">Waiting for result…</span></div>
+	<div class="head"><span class="title">Query result</span><span class="meta" id="meta">Waiting for result…</span><button type="button" class="download" id="download" hidden>Download CSV</button></div>
 	<div id="body"></div>
 </div>
 <script>
 (() => {
 	const PROTOCOL_VERSION = "${UI_PROTOCOL_VERSION}";
 	const INIT_ID = 1;
-	const state = { rows: [], columns: [], sortKey: null, sortDir: 1 };
+	const DOWNLOAD_LABEL = "Download CSV";
+	const DOWNLOAD_FEEDBACK_MS = 2500;
+	const state = { rows: [], columns: [], sortKey: null, sortDir: 1, canDownload: false, nextId: INIT_ID + 1 };
+	const pendingDownloads = new Set();
+	const downloadEl = document.getElementById("download");
 	const metaEl = document.getElementById("meta");
 	const bodyEl = document.getElementById("body");
 
@@ -111,8 +134,7 @@ th button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; 
 		return { text: String(value), className: "" };
 	};
 
-	${isNumericValue.toString()}
-	${compareValues.toString()}
+	${TABLE_HELPERS_JS}
 
 	const sortedRows = () => {
 		if (state.sortKey === null) return state.rows;
@@ -191,9 +213,32 @@ th button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; 
 		state.sortDir = 1;
 		const count = typeof data.rowCount === "number" ? data.rowCount : rows.length;
 		metaEl.textContent = count === 1 ? "1 row" : count + " rows";
+		downloadEl.hidden = !(state.canDownload && rows.length > 0);
 		if (rows.length === 0) showMessage("empty", "No rows returned.");
 		else renderTable();
 	};
+
+	const flashDownloadLabel = (text) => {
+		downloadEl.textContent = text;
+		setTimeout(() => { downloadEl.textContent = DOWNLOAD_LABEL; }, DOWNLOAD_FEEDBACK_MS);
+	};
+
+	const requestDownload = () => {
+		const id = state.nextId++;
+		pendingDownloads.add(id);
+		post({
+			id,
+			method: "ui/download-file",
+			params: {
+				contents: [{
+					type: "resource",
+					resource: { uri: "file:///query-result.csv", mimeType: "text/csv", text: toCsv(state.columns, sortedRows()) },
+				}],
+			},
+		});
+	};
+
+	downloadEl.addEventListener("click", requestDownload);
 
 	window.addEventListener("message", (event) => {
 		if (event.source !== window.parent) return;
@@ -201,8 +246,14 @@ th button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; 
 		if (!message || message.jsonrpc !== "2.0") return;
 		if (message.id === INIT_ID && message.result) {
 			applyContext(message.result.hostContext);
+			state.canDownload = Boolean(message.result.hostCapabilities && message.result.hostCapabilities.downloadFile);
 			post({ method: "ui/notifications/initialized", params: {} });
 			new ResizeObserver(reportSize).observe(document.body);
+			return;
+		}
+		if (pendingDownloads.has(message.id)) {
+			pendingDownloads.delete(message.id);
+			if (message.error || (message.result && message.result.isError)) flashDownloadLabel("Download cancelled");
 			return;
 		}
 		if (message.method === "ui/notifications/tool-result") renderResult(message.params);

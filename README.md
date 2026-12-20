@@ -45,8 +45,8 @@ and as `structuredContent`.
 
 `execute_sql_readonly` is also an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview):
 clients that support MCP Apps, such as Claude, render its result as a sortable
-table that follows the client's light or dark theme. Other clients get the JSON
-as before.
+table that follows the client's light or dark theme, with a Download CSV button
+when the client supports file downloads. Other clients get the JSON as before.
 
 ## Setup
 
