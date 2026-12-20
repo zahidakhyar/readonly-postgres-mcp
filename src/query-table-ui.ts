@@ -1,6 +1,28 @@
 export const QUERY_TABLE_URI = "ui://readonly-postgres-mcp/query-table.html";
 export const UI_PROTOCOL_VERSION = "2026-01-26";
 
+export function isNumericValue(value: unknown): boolean {
+	if (typeof value === "number" || typeof value === "bigint") return true;
+	return typeof value === "string" && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(value);
+}
+
+export function compareValues(a: unknown, b: unknown): number {
+	if (a === b) return 0;
+	if (a === null || a === undefined) return 1;
+	if (b === null || b === undefined) return -1;
+	if (isNumericValue(a) && isNumericValue(b)) {
+		const x = Number(a);
+		const y = Number(b);
+		if (x !== y) return x < y ? -1 : 1;
+		const integer = /^-?\d+$/;
+		if (!integer.test(String(a)) || !integer.test(String(b))) return 0;
+		const bx = BigInt(String(a));
+		const by = BigInt(String(b));
+		return bx === by ? 0 : bx < by ? -1 : 1;
+	}
+	return String(a).localeCompare(String(b), undefined, { numeric: true });
+}
+
 export const QUERY_TABLE_HTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -84,24 +106,19 @@ th button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; 
 
 	const formatCell = (value) => {
 		if (value === null || value === undefined) return { text: "NULL", className: "null" };
-		if (typeof value === "number" || typeof value === "bigint") return { text: String(value), className: "num" };
+		if (isNumericValue(value)) return { text: String(value), className: "num" };
 		if (typeof value === "object") return { text: JSON.stringify(value), className: "" };
 		return { text: String(value), className: "" };
 	};
 
-	const compare = (a, b) => {
-		if (a === b) return 0;
-		if (a === null || a === undefined) return 1;
-		if (b === null || b === undefined) return -1;
-		if (typeof a === "number" && typeof b === "number") return a - b;
-		return String(a).localeCompare(String(b), undefined, { numeric: true });
-	};
+	${isNumericValue.toString()}
+	${compareValues.toString()}
 
 	const sortedRows = () => {
 		if (state.sortKey === null) return state.rows;
 		const key = state.sortKey;
 		return [...state.rows].sort((a, b) => {
-			const result = compare(a[key], b[key]);
+			const result = compareValues(a[key], b[key]);
 			const bothPresent = a[key] !== null && a[key] !== undefined && b[key] !== null && b[key] !== undefined;
 			return bothPresent ? result * state.sortDir : result;
 		});
@@ -119,7 +136,7 @@ th button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; 
 		for (const column of state.columns) {
 			const th = document.createElement("th");
 			th.scope = "col";
-			if (state.rows.every((row) => row[column] === null || row[column] === undefined || typeof row[column] === "number")) th.className = "num";
+			if (state.rows.every((row) => row[column] === null || row[column] === undefined || isNumericValue(row[column]))) th.className = "num";
 			const isSorted = state.sortKey === column;
 			th.setAttribute("aria-sort", isSorted ? (state.sortDir === 1 ? "ascending" : "descending") : "none");
 			const button = document.createElement("button");
