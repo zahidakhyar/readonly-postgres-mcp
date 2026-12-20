@@ -247,11 +247,12 @@ th button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; 
 		if (message.id === INIT_ID && message.result) {
 			applyContext(message.result.hostContext);
 			state.canDownload = Boolean(message.result.hostCapabilities && message.result.hostCapabilities.downloadFile);
+			downloadEl.hidden = !(state.canDownload && state.rows.length > 0);
 			post({ method: "ui/notifications/initialized", params: {} });
 			new ResizeObserver(reportSize).observe(document.body);
 			return;
 		}
-		if (pendingDownloads.has(message.id)) {
+		if (message.method === undefined && pendingDownloads.has(message.id)) {
 			pendingDownloads.delete(message.id);
 			if (message.error || (message.result && message.result.isError)) flashDownloadLabel("Download cancelled");
 			return;
