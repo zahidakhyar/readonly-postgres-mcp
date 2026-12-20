@@ -43,6 +43,11 @@ Each query is limited to one statement of up to 16,000 characters, a 10s
 statement timeout and 5,000 result rows. Results come back both as JSON text
 and as `structuredContent`.
 
+`execute_sql_readonly` is also an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview):
+clients that support MCP Apps, such as Claude, render its result as a sortable
+table that follows the client's light or dark theme. Other clients get the JSON
+as before.
+
 ## Setup
 
 You need:

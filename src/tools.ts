@@ -1,5 +1,7 @@
+import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { QUERY_TABLE_HTML, QUERY_TABLE_URI } from "./query-table-ui";
 import { type BindingEnv, getConnectionString, listDatabases } from "./registry";
 import { DESCRIBE_TABLE_SQL, LIST_TABLES_SQL } from "./schema";
 import { type QueryResult, UserFacingError, runReadonly } from "./sql";
@@ -70,9 +72,14 @@ export function registerTools(server: McpServer, env: BindingEnv): void {
 		{ description: "List the databases this connector can query.", annotations: { readOnlyHint: true } },
 		async () => listDatabasesTool(env),
 	);
-	server.registerTool(
+	registerAppResource(server, "Query result table", QUERY_TABLE_URI, { description: "Sortable table of query rows." }, async () => ({
+		contents: [{ uri: QUERY_TABLE_URI, mimeType: RESOURCE_MIME_TYPE, text: QUERY_TABLE_HTML }],
+	}));
+	registerAppTool(
+		server,
 		"execute_sql_readonly",
 		{
+			_meta: { ui: { resourceUri: QUERY_TABLE_URI } },
 			description:
 				"Run one read-only SQL statement on a database from list_databases. Returns {rows, rowCount}. Max 5000 rows, 10s timeout; aggregate in SQL.",
 			inputSchema: z.object({
